@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Toyota CS2 — Scenario 2 Route Selector v2</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0b1220;color:#e5e7eb;height:100vh;display:flex;flex-direction:column}
+#header{height:64px;background:#111827;border-bottom:3px solid #eb0a1e;display:flex;align-items:center;gap:12px;padding:9px 16px;flex-shrink:0}
+.toyota{background:#eb0a1e;color:#fff;font-weight:900;font-size:12px;letter-spacing:1px;padding:5px 10px;border-radius:4px}
+h1{font-size:15px;margin:0;letter-spacing:.2px;text-transform:uppercase}
+.sub{font-size:11px;color:#9ca3af;margin-top:3px}
+.main{display:flex;flex:1;min-height:0}
+#sidebar{width:440px;background:#111827;border-right:1px solid #374151;overflow:auto;padding:12px}
+#map{flex:1}
+.card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:10px}
+.card h2{font-size:13px;margin:0 0 7px 0}
+.small{font-size:11px;color:#9ca3af;line-height:1.55}
+.route-note{font-size:11px;color:#fbbf24;line-height:1.45}
+select,input{width:100%;border:1px solid #4b5563;border-radius:8px;padding:9px;background:#0f172a;color:#e5e7eb;font-size:12px;outline:none}
+button{border:0;border-radius:8px;padding:8px 10px;background:#eb0a1e;color:white;font-weight:800;cursor:pointer}
+button.secondary{background:#2563eb}
+.legend{position:absolute;right:14px;bottom:16px;z-index:500;background:#111827e8;color:#e5e7eb;padding:10px 12px;border-radius:8px;border:1px solid #374151;font-size:11px;line-height:1.55;box-shadow:0 10px 24px #0005}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle;border:1px solid #fff8}
+.pill{display:inline-block;font-size:10px;font-weight:800;border-radius:999px;padding:2px 7px;margin:2px 3px 2px 0;cursor:pointer}
+.green{background:#064e3b;color:#d1fae5;border:1px solid #10b98166}
+.red{background:#7f1d1d;color:#fecaca;border:1px solid #ef444466}
+.purple{background:#4c1d95;color:#ede9fe;border:1px solid #8b5cf666}
+.statgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.stat{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;text-align:center}
+.stat b{font-size:18px}
+.stat span{display:block;font-size:10px;color:#9ca3af}
+hr{border:0;border-top:1px solid #374151;margin:9px 0}
+.popup b{font-size:14px}
+.popup .tag{font-size:10px;font-weight:800;border-radius:5px;padding:2px 5px;color:white}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;background:#0f172a;border:1px solid #334155;border-radius:6px;padding:7px;line-height:1.5;color:#d1d5db}
+.warning{background:#3b2f0a;border:1px solid #a16207;color:#fde68a;border-radius:8px;padding:8px;font-size:11px;line-height:1.5}
+.rulebox{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="header"><span class="toyota">TOYOTA</span><div><h1>BẢN ĐỒ CHỌN ĐẠI LÝ & KIỂM TRA GHÉP CHUYẾN SCENARIO 2</h1><div class="sub">Chọn đại lý đích → tuyến xe chạy trong lãnh thổ Việt Nam → marker chỉ còn 3 màu: đích đến / cùng đường / khác đường.</div></div></div>
+<div class="main">
+  <div id="sidebar">
+    <div class="card">
+      <h2>1. Chọn đại lý đích</h2>
+      <select id="dealerSelect"></select>
+      <div style="display:flex;gap:8px;margin-top:8px"><button id="resetBtn">Reset</button><button id="fitBtn" class="secondary">Fit route</button></div>
+      <div class="small" style="margin-top:8px">Bạn cũng có thể click trực tiếp vào marker. File sẽ vẽ tuyến đường bộ Việt Nam-only từ nhà máy đến đại lý đích rồi phân loại điểm thả hàng.</div>
+    </div>
+    <div class="card" id="targetInfo"><h2>2. Kết quả</h2><div class="small">Chưa chọn đại lý.</div></div>
+    <div class="card">
+      <h2>3. Nguyên tắc đọc màu</h2>
+      <div class="small"><span class="swatch" style="background:#8b5cf6"></span><b>Đại lý đích</b>: điểm cuối chuyến.</div>
+      <div class="small"><span class="swatch" style="background:#10b981"></span><b>Cùng đường / Scenario 2</b>: nằm trên tuyến xe đi đến đại lý đích, hoặc thuộc cụm điểm cuối.</div>
+      <div class="small"><span class="swatch" style="background:#ef4444"></span><b>Khác đường / Scenario 3</b>: không nằm trên tuyến đi; nếu vẫn ghép thì phải tính Scenario 3.</div>
+      <hr><div class="route-note">Không còn lớp “manual check”. Các rule bạn đã chốt được chuyển thành quyết định xanh/đỏ.</div>
+    </div>
+    <div class="card">
+      <h2>4. Rule đang áp dụng</h2>
+      <div class="small">Ngưỡng cùng đường: <b>10 km</b> cho tỉnh/quốc lộ, <b>15 km</b> cho đô thị lớn. Nếu tuyến đi qua Hà Nội hoặc TP.HCM, toàn bộ dealer Hà Nội/TP.HCM được xem là có thể thả hàng S2 theo rule bạn đã chốt.</div>
+      <div class="warning" style="margin-top:8px">Tuyến được ép đi theo các waypoint trong Việt Nam để tránh route engine tự chọn đường lách qua Lào/Campuchia. Nếu OSRM không trả route, file dùng corridor fallback trong Việt Nam.</div>
+    </div>
+  </div>
+  <div id="map"></div>
+</div>
+<div class="legend"><b>Scenario rule</b><br><span class="swatch" style="background:#f97316"></span>Tuyến xe tải Việt Nam-only<br><span class="swatch" style="background:#8b5cf6"></span>Đại lý đích<br><span class="swatch" style="background:#10b981"></span>Cùng đường / Scenario 2<br><span class="swatch" style="background:#ef4444"></span>Khác đường / Scenario 3<br>Scenario 3 cần total_km thực tế.</div>
+<script>
+const FACTORY = [21.2314,105.7134];
+const PROVINCE_THRESHOLD_KM = 10;
+const URBAN_THRESHOLD_KM = 15;
+const TERMINAL_CLUSTER_KM = 8;
+const DEALERS = [{"id": "TAF", "group": "G1", "subroute": "G1A", "short_addr": "Bình Chánh, HCM", "raw_address": "Số 15, Khu Phố 3, Đường Bùi Thanh Khiết, TT. Tân Túc, H.Bình Chánh, TP.Hồ Chí Minh", "lat": 10.683, "lng": 106.59, "leadtime": 96.0}, {"id": "TAS", "group": "G1", "subroute": "G1A", "short_addr": "Quận 12, HCM", "raw_address": "382 Quốc lộ 22, P. Trung Mỹ Tây, Q.12, TP. HCM", "lat": 10.87, "lng": 106.644, "leadtime": 96.0}, {"id": "TBD", "group": "G1", "subroute": "G1B", "short_addr": "Thủ Dầu Một, Bình Dương", "raw_address": "C13A, đường Hùng Vương, P. Hòa Phú,Thủ Dầu Một,Bình Dương", "lat": 11.003, "lng": 106.644, "leadtime": 96.0}, {"id": "TBG", "group": "G3", "subroute": "G3A", "short_addr": "TP Bắc Giang", "raw_address": "Thôn Riễu, Xã Dĩnh Trì, tỉnh Bắc Giang", "lat": 21.274, "lng": 106.196, "leadtime": 4.5}, {"id": "TBH", "group": "G1", "subroute": "G1B", "short_addr": "Thuận An, Bình Dương", "raw_address": "7/30C ĐL Bình Dương, P. Bình Hòa, Tx. Thuận An, Tỉnh Bình Dương ", "lat": 10.987, "lng": 106.703, "leadtime": 96.0}, {"id": "TBI", "group": "G1", "subroute": "G1A", "short_addr": "Quy Nhơn, Bình Định", "raw_address": "278A Nguyễn Thị Định, TP.Quy Nhơn, tỉnh Bình Định", "lat": 13.782, "lng": 109.219, "leadtime": 60.0}, {"id": "TBMT", "group": "G5", "subroute": "G5B", "short_addr": "Buôn Ma Thuột, Đắk Lắk", "raw_address": "Số 29 Đường Trường Chinh, Phường Tân Lợi, Thành phố Buôn Ma Thuột, Tỉnh Đắk Lắk", "lat": 12.679, "lng": 108.051, "leadtime": 72.0}, {"id": "TBN", "group": "G2", "subroute": "G2B", "short_addr": "TP Bắc Ninh", "raw_address": "Lô A, đường Lê Thái Tổ, phường Võ Cường, thành phố Bắc Ninh, tỉnh Bắc Ninh", "lat": 21.183, "lng": 106.066, "leadtime": 3.0}, {"id": "TBP", "group": "G1", "subroute": "G1B", "short_addr": "Đồng Xoài, Bình Phước", "raw_address": "Số 1551 Đường Phú Riềng Đỏ, Khu Phố phú Mỹ, phường Tân Phú, Thành phố Đồng Xoài, Tỉnh Bình Phước", "lat": 11.53, "lng": 106.883, "leadtime": 120.0}, {"id": "TBT", "group": "G1", "subroute": "G1A", "short_addr": "Hàm Thuận Bắc, Bình Thuận", "raw_address": "Khu Bến Lội, Thắng Thuận, Hàm Thuận Bắc, Bình Thuận", "lat": 11.167, "lng": 108.086, "leadtime": 72.0}, {"id": "TBTC", "group": "G1", "subroute": "G1A", "short_addr": "Quận 1, HCM", "raw_address": "326 Võ Văn Kiệt, Cầu Ông Lãnh, Hồ Chí Minh", "lat": 10.757, "lng": 106.697, "leadtime": 96.0}, {"id": "TBTR", "group": "G6", "subroute": "G6C", "short_addr": "Châu Thành, Bến Tre", "raw_address": "Thửa đất số 628, Tờ bản đồ số 15, ấp Phước Thạnh, xã Tam Phước, huyện Châu Thành, tỉnh Bến Tre", "lat": 10.246, "lng": 106.375, "leadtime": 120.0}, {"id": "TCL", "group": "G2", "subroute": "G2B", "short_addr": "Chí Linh, Hải Dương (QL18)", "raw_address": "Quốc lộ 18, Khu Đồng Trại Sen, Phường Văn An, Thành phố Chí Linh, Tỉnh Hải Dương.", "lat": 21.121, "lng": 106.406, "leadtime": 4.0}, {"id": "TCM", "group": "G1", "subroute": "G1C", "short_addr": "TP Cà Mau", "raw_address": "Số 333, Trần Hưng Đạo, khóm 1, phường Tân Thành, thành phố Cà Mau, tỉnh Cà Mau", "lat": 9.178, "lng": 105.152, "leadtime": 132.0}, {"id": "TCP", "group": "G2", "subroute": "G2B", "short_addr": "Cẩm Phả, Quảng Ninh", "raw_address": "Tổ 5 - Khu Hòa Lạc - P. Cẩm Bình - TP. Cẩm Phả - Tỉnh Quảng Ninh", "lat": 21.01, "lng": 107.336, "leadtime": 7.0}, {"id": "TCTC", "group": "G1", "subroute": "G1C", "short_addr": "Cái Răng, Cần Thơ", "raw_address": " K2-0, Võ Nguyên Giáp, P.Phú Thứ, Q. Cái Răng, TP Cần Thơ", "lat": 10.024, "lng": 105.787, "leadtime": 96.0}, {"id": "TDK", "group": "G5", "subroute": "G5B", "short_addr": "Buôn Ma Thuột, Đắk Lắk", "raw_address": "Số 167 Nguyễn Thái Bình, xã Hòa Thắng, TP Buôn Ma Thuột, tỉnh Đắk Lắk", "lat": 12.66, "lng": 108.06, "leadtime": 72.0}, {"id": "TDN", "group": "G1", "subroute": "G1A", "short_addr": "Hải Châu, Đà Nẵng", "raw_address": "69-71 Duy Tân - Hải Châu - Đà Nẵng", "lat": 16.077, "lng": 108.221, "leadtime": 48.0}, {"id": "TDT", "group": "G1", "subroute": "G1A", "short_addr": "TP Thanh Hóa", "raw_address": "Phường Quảng Thành, Thành Phố Thanh Hóa", "lat": 19.81, "lng": 105.776, "leadtime": 10.0}, {"id": "TESC", "group": "G1", "subroute": "G1A", "short_addr": "Gò Vấp, HCM", "raw_address": "18 Phan Văn Trị - P7 - Q Gò Vấp – TPHCM", "lat": 10.848, "lng": 106.665, "leadtime": 96.0}, {"id": "TGL", "group": "G5", "subroute": "G5A", "short_addr": "Pleiku, Gia Lai", "raw_address": "542, TRƯỜNG CHINH, PLEIKU, GIA LAI", "lat": 13.984, "lng": 107.997, "leadtime": 72.0}, {"id": "TGP-ND", "group": "G1", "subroute": "G1A", "short_addr": "Ninh Bình", "raw_address": "Đường Nam Định – Phủ Lý, phường Đông A, tỉnh Ninh Bình", "lat": 20.253, "lng": 105.974, "leadtime": 6.0}, {"id": "THA", "group": "G2", "subroute": "G2A", "short_addr": "Cẩm Thượng, Hải Dương", "raw_address": "Km 46-47, QL5, Cụm CN Cẩm Thượng, P.  Cẩm Thượng, TP.Hải Dương, T.Hải Dương", "lat": 20.934, "lng": 106.336, "leadtime": 4.0}, {"id": "THC", "group": "G1", "subroute": "G1A", "short_addr": "TP Huế", "raw_address": "Lô C, KĐT Phú Mỹ An,Tố Hữu, P.An Đông, TP.Huế, Tỉnh Thừa Thiên Huế", "lat": 16.462, "lng": 107.593, "leadtime": 42.0}, {"id": "THD", "group": "G1", "subroute": "G1A", "short_addr": "Hà Đông, Hà Nội", "raw_address": "977-979 đường Quang Trung, phường Yên Nghĩa, Quận Hà Đông, TP Hà Nội.", "lat": 20.963, "lng": 105.758, "leadtime": 2.0}, {"id": "THKC", "group": "G1", "subroute": "G1A", "short_addr": "Thanh Trì, Hà Nội", "raw_address": "XN xe buýt Cầu Bươu, 158 Phan Trọng Tuệ, Thôn Cầu Bươu, Xã Thanh Liệt, Thanh Trì,HN", "lat": 20.94, "lng": 105.845, "leadtime": 2.0}, {"id": "THLP", "group": "G1", "subroute": "G1A", "short_addr": "Thủ Đức, HCM", "raw_address": "1792 đường Nguyễn Duy Trinh, khu phố Tam Đa, P. Trường Thạnh, TP.Thủ Đức, TP HCM.", "lat": 10.857, "lng": 106.777, "leadtime": 96.0}, {"id": "THN", "group": "G1", "subroute": "G1A", "short_addr": "Phủ Lý, Hà Nam", "raw_address": "KM7, Quốc lộ 1A, Xã Tiên Tân, thành phố Phủ Lý, tỉnh Hà Nam", "lat": 20.541, "lng": 105.913, "leadtime": 4.5}, {"id": "THP", "group": "G2", "subroute": "G2A", "short_addr": "Ngô Quyền, Hải Phòng", "raw_address": "274 Lạch Tray, Quận Ngô Quyền, TP Hải Phòng", "lat": 20.856, "lng": 106.672, "leadtime": 6.0}, {"id": "THT", "group": "G1", "subroute": "G1A", "short_addr": "Hà Tĩnh", "raw_address": "Số 15 đường Trần Phú, Phường Trần Phú, Hà Tĩnh", "lat": 18.347, "lng": 105.903, "leadtime": 20.0}, {"id": "THTC", "group": "G1", "subroute": "G1A", "short_addr": "Bình Thạnh, HCM", "raw_address": "220 Điện Biên Phủ, Q. Bình Thạnh, TP. HCM", "lat": 10.804, "lng": 106.713, "leadtime": 96.0}, {"id": "THTL", "group": "G1", "subroute": "G1A", "short_addr": "Nam Từ Liêm, Hà Nội", "raw_address": "Ngã ba Tố Hữu – Mộ Lao, Tổ dân phố số 2 Ngọc Trục, Phường Đại Mỗ, Quận Nam Từ Liêm, TP Hà Nội", "lat": 21.01, "lng": 105.762, "leadtime": 2.0}, {"id": "THVP", "group": "G1", "subroute": "G1_LOCAL", "short_addr": "Bình Xuyên, Vĩnh Phúc", "raw_address": "Quất Lưu- H Bình Xuyên - T Vĩnh Phúc", "lat": 21.326, "lng": 105.654, "leadtime": 1.5}, {"id": "THY", "group": "G2", "subroute": "G2C", "short_addr": "TP Hưng Yên", "raw_address": "88 Trần Hưng Đạo, phường Lam Sơn, TP Hưng yên, tỉnh Hưng Yên", "lat": 20.847, "lng": 106.053, "leadtime": 5.5}, {"id": "TIHD", "group": "G1", "subroute": "G1A", "short_addr": "Hoài Đức, Hà Nội", "raw_address": "Km7, Quốc lộ 32, Trạm Trôi, Huyện Hoài Đức, Hà Nội", "lat": 21.038, "lng": 105.722, "leadtime": 2.0}, {"id": "TKG", "group": "G6", "subroute": "G6D", "short_addr": "Rạch Giá, Kiên Giang", "raw_address": "Số 203, đường Lạc Hồng, phường Vĩnh Hiệp, thành phố Rạch Giá, tỉnh Kiên Giang", "lat": 10.013, "lng": 105.08, "leadtime": 120.0}, {"id": "TLA", "group": "G1", "subroute": "G1C", "short_addr": "Tân An, Long An", "raw_address": "Số 26 QL1A tuyến tránh Khu Phố Bình Cư 2, Phường 6, TP.Tân An, Long An", "lat": 10.533, "lng": 106.41, "leadtime": 96.0}, {"id": "TLB", "group": "G1", "subroute": "G1A", "short_addr": "Long Biên, Hà Nội", "raw_address": "Số 7-9 đường Nguyễn Văn Linh, Tổ 17,P Gia Thụy,Q Long Biên, Hà Nội", "lat": 21.044, "lng": 105.89, "leadtime": 2.0}, {"id": "TLC", "group": "G4", "subroute": "G4B", "short_addr": "TP Lào Cai", "raw_address": "Km 3 + 900 đường Trần Hưng Đạo, Phường Nam Cường, TP. Lào Cai, Tỉnh Lào Cai", "lat": 22.485, "lng": 103.975, "leadtime": 10.0}, {"id": "TLD", "group": "G5", "subroute": "G5C", "short_addr": "TP Đà Lạt", "raw_address": "Số 9, đường 3/4, phường 3, TP Đà Lạt, Tỉnh Lâm Đồng", "lat": 11.94, "lng": 108.441, "leadtime": 72.0}, {"id": "TLQN", "group": "G1", "subroute": "G1A", "short_addr": "Tam Kỳ, Quảng Nam", "raw_address": "Thửa đất số 174 tờ bản đồ 60, khối phố Hoà Tây, phường Hòa Thuận, TP Tam Kỳ, tỉnh Quảng Nam", "lat": 15.572, "lng": 108.477, "leadtime": 50.0}, {"id": "TLS", "group": "G3", "subroute": "G3A", "short_addr": "Cao Lộc, Lạng Sơn", "raw_address": "Lô M4, M6 Cụm Công nghiệp địa phương số 2, Xã Hợp Thành, Huyện Cao Lộc, Tỉnh Lạng Sơn", "lat": 21.84, "lng": 106.744, "leadtime": 7.0}, {"id": "TLTC", "group": "G6", "subroute": "G6A", "short_addr": "Long Thành, Đồng Nai", "raw_address": "Số 1797, đường Quốc lộ 51, Ấp Xóm Gốc, Long An, Long Thành, Đồng Nai", "lat": 10.798, "lng": 107.012, "leadtime": 120.0}, {"id": "TLTK", "group": "G1", "subroute": "G1A", "short_addr": "Tân Phú, HCM", "raw_address": "188 Lê Trọng Tấn, P.Tây Thạnh, Q.Tân Phú, HCM", "lat": 10.793, "lng": 106.623, "leadtime": 96.0}, {"id": "TLTK-TN", "group": "G6", "subroute": "G6B", "short_addr": "TP Tây Ninh", "raw_address": "SỐ 50 HOÀNG LÊ KHA, PHƯỜNG 3, TP TÂY NINH, TÂY NINH", "lat": 11.314, "lng": 106.098, "leadtime": 96.0}, {"id": "TMD", "group": "G1", "subroute": "G1A", "short_addr": "Nam Từ Liêm, Hà Nội", "raw_address": "Số 15 Đường Phạm Hùng, Phường Mỹ Đình 2, Quận Nam Từ Liêm, Thành phố Hà Nội", "lat": 21.02, "lng": 105.768, "leadtime": 2.0}, {"id": "TNB", "group": "G1", "subroute": "G1A", "short_addr": "TP Ninh Bình", "raw_address": "Thửa đất số 392, Khu công nghiệp Phúc Sơn, xã Ninh Phúc, thành phố Ninh Bình, tỉnh Ninh Bình", "lat": 20.256, "lng": 105.966, "leadtime": 6.0}, {"id": "TNHP", "group": "G2", "subroute": "G2A", "short_addr": "An Dương, Hải Phòng", "raw_address": "Km 88 thôn Lương Quán, xã Nam Sơn, huyện An Dương, thành phố Hải Phòng", "lat": 20.838, "lng": 106.661, "leadtime": 5.5}, {"id": "TNK", "group": "G1", "subroute": "G1C", "short_addr": "TP Cần Thơ", "raw_address": "57-59A Cách Mạng Tháng 8, P. An Hòa, TP Cần Thơ", "lat": 10.049, "lng": 105.788, "leadtime": 96.0}, {"id": "TNT", "group": "G1", "subroute": "G1A", "short_addr": "Nha Trang", "raw_address": "KM5 - Đường 23/10 - Vĩnh Hiệp - Nha Trang", "lat": 12.238, "lng": 109.097, "leadtime": 72.0}, {"id": "TODN", "group": "G1", "subroute": "G1A", "short_addr": "Cẩm Lệ, Đà Nẵng", "raw_address": "09 Phạm Hùng, Phường Hòa Xuân, Quân Cẩm Lệ, TP Đà Nẵng", "lat": 16.025, "lng": 108.198, "leadtime": 48.0}, {"id": "TPMH", "group": "G1", "subroute": "G1A", "short_addr": "Nhà Bè, HCM", "raw_address": "Ấp 2, Xã Long Thới, huyện Nhà Bè, TP. HCM", "lat": 10.679, "lng": 106.743, "leadtime": 96.0}, {"id": "TPT", "group": "G1", "subroute": "G1_LOCAL", "short_addr": "Việt Trì, Phú Thọ", "raw_address": "Số nhà 286, đường Nguyễn Tất Thành, Phường Thanh Miếu, Thành phố Việt Trì, Tỉnh Phú Thọ", "lat": 21.321, "lng": 105.406, "leadtime": 2.0}, {"id": "TPV", "group": "G1", "subroute": "G1A", "short_addr": "Hoàng Mai, Hà Nội", "raw_address": "Tổ 10 Pháp Vân, Phường Hoàng Mai,Thành Phố Hà Nội", "lat": 20.975, "lng": 105.862, "leadtime": 2.0}, {"id": "TPY", "group": "G1", "subroute": "G1A", "short_addr": "Tuy Hòa, Phú Yên", "raw_address": "233 Hùng Vương, Phường 5, TP Tuy Hòa, Tỉnh Phú Yên", "lat": 13.092, "lng": 109.32, "leadtime": 66.0}, {"id": "TQB", "group": "G1", "subroute": "G1A", "short_addr": "Đồng Hới, Quảng Bình", "raw_address": "204 Lý Thường Kiệt - TP. Đồng Hới - Quảng Bình", "lat": 17.471, "lng": 106.622, "leadtime": 23.0}, {"id": "TQN", "group": "G2", "subroute": "G2B", "short_addr": "Hạ Long, Quảng Ninh", "raw_address": "Tổ 94, khu Đồn Điền, Phường Hà Khẩu, Thành phố Hạ Long, Tỉnh Quảng Ninh", "lat": 20.956, "lng": 107.084, "leadtime": 6.5}, {"id": "TQT", "group": "G1", "subroute": "G1A", "short_addr": "Triệu Phong, Quảng Trị", "raw_address": "Quốc lộ 1A, thôn Phước Mỹ, xã Triệu Giang, huyện Triệu Phong, tỉnh Quảng Trị", "lat": 16.742, "lng": 107.19, "leadtime": 24.0}, {"id": "TSLC", "group": "G1", "subroute": "G1A", "short_addr": "Vinh, Nghệ An", "raw_address": "Đại lộ Vinh - Cửa Lò, xã Nghi Phú, Tp. Vinh, T. Nghệ An", "lat": 18.66, "lng": 105.696, "leadtime": 16.0}, {"id": "TTA", "group": "G1", "subroute": "G1B", "short_addr": "Thuận An, Bình Dương", "raw_address": "Số 7/30C đại lộ Bình Dương, khu phố Bình Đức 2, Phường Hòa Bình, Thành Phố Thuận An, Tỉnh Bình Dương", "lat": 10.997, "lng": 106.714, "leadtime": 96.0}, {"id": "TTB", "group": "G2", "subroute": "G2C", "short_addr": "TP Thái Bình", "raw_address": "Thôn Nam Cầu Nhân, xã Đông Hòa, thành phố Thái Bình, tỉnh Thái Bình", "lat": 20.449, "lng": 106.348, "leadtime": 6.0}, {"id": "TTBA", "group": "G4", "subroute": "G4C", "short_addr": "TP Sơn La", "raw_address": "Km10, Quốc lộ 6, Phường Chiềng Sinh, Thành phố Sơn La, Tỉnh Sơn La", "lat": 21.33, "lng": 103.909, "leadtime": 24.0}, {"id": "TTG", "group": "G1", "subroute": "G1C", "short_addr": "Châu Thành, Tiền Giang", "raw_address": "Ấp Long Tường, Xã Long An, Huyện Châu Thành, Tỉnh Tiền Giang", "lat": 10.364, "lng": 106.258, "leadtime": 96.0}, {"id": "TTH", "group": "G1", "subroute": "G1A", "short_addr": "TP Thanh Hóa", "raw_address": "253 Trần Phú, P Ba Đình, TP Thanh Hóa, Tỉnh Thanh Hóa", "lat": 19.806, "lng": 105.775, "leadtime": 7.5}, {"id": "TTL", "group": "G1", "subroute": "G1A", "short_addr": "Cầu Giấy, Hà Nội", "raw_address": "316-318 Cầu Giấy, Q Cầu Giấy ,TP Hà Nội", "lat": 21.031, "lng": 105.789, "leadtime": 2.0}, {"id": "TTN", "group": "G3", "subroute": "G3B", "short_addr": "TP Thái Nguyên", "raw_address": "Đường Cách Mạng tháng 8, P Cam Gia, TP Thái Nguyên", "lat": 21.589, "lng": 105.851, "leadtime": 4.0}, {"id": "TTQ", "group": "G4", "subroute": "G4A", "short_addr": "TP Tuyên Quang", "raw_address": "Đường Bình Thuận, tổ 3, phường Hưng Thành, TP Tuyên Quang, Tuyên Quang", "lat": 21.823, "lng": 105.218, "leadtime": 4.0}, {"id": "TTQN", "group": "G1", "subroute": "G1A", "short_addr": "TP Quảng Ngãi", "raw_address": "Tổ dân phố Trường Thọ Đông A, Phường Trương Quang Trọng, Thành phố Quảng Ngãi, Tỉnh Quảng Ngãi", "lat": 15.12, "lng": 108.793, "leadtime": 55.0}, {"id": "TTS", "group": "G3", "subroute": "G3A", "short_addr": "Từ Sơn, Bắc Ninh", "raw_address": "Chân cầu đồng Xép, đường Lý Thánh Tông, phường Tân Hồng, thị Xã Từ Sơn, Bắc Ninh.", "lat": 21.12, "lng": 105.975, "leadtime": 3.0}, {"id": "TTSAMCO", "group": "G1", "subroute": "G1A", "short_addr": "Quận 6, HCM", "raw_address": "Số 26 Kinh Dương Vương, Phường 13, Quận 6, TP Hồ Chí Minh", "lat": 10.751, "lng": 106.63, "leadtime": 96.0}, {"id": "TTX", "group": "G1", "subroute": "G1A", "short_addr": "Thanh Xuân, Hà Nội", "raw_address": "315 Trường Trinh, Q Thanh Xuân, Hà Nội", "lat": 20.997, "lng": 105.812, "leadtime": 2.0}, {"id": "TVC", "group": "G1", "subroute": "G1A", "short_addr": "Vinh, Nghệ An", "raw_address": "19 Quang Trung, TP Vinh , Tỉnh Nghệ An", "lat": 18.675, "lng": 105.681, "leadtime": 16.0}, {"id": "TVL", "group": "G1", "subroute": "G1C", "short_addr": "Long Hồ, Vĩnh Long", "raw_address": "Quốc lộ 1, tổ 2, ấp Tân Bình, xã Tân Hạnh, huyện Long Hồ, tỉnh Vĩnh Long", "lat": 10.249, "lng": 105.97, "leadtime": 96.0}, {"id": "TVT", "group": "G6", "subroute": "G6A", "short_addr": "TP Vũng Tàu", "raw_address": "Số 168, Đường 3/2, P. 10, TP Vũng Tàu", "lat": 10.345, "lng": 107.084, "leadtime": 96.0}, {"id": "TYB", "group": "G4", "subroute": "G4B", "short_addr": "TP Yên Bái", "raw_address": "Thôn 02, xã Phúc Lộc, thành phố Yên Bái, tỉnh Yên Bái", "lat": 21.72, "lng": 104.901, "leadtime": 5.5}];
+
+const map = L.map('map').setView([15.5,107.2],6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18, attribution:'&copy; OpenStreetMap'}).addTo(map);
+L.marker(FACTORY).addTo(map).bindPopup('<b>Nhà máy Toyota Vietnam</b><br>Phúc Thắng, Phú Thọ');
+let markerLayer = L.layerGroup().addTo(map);
+let routeLayer = L.layerGroup().addTo(map);
+let markers = {};
+let currentBounds = null;
+let routeCache = {};
+
+const COLORS = { target:'#8b5cf6', green:'#10b981', red:'#ef4444', base:'#64748b' };
+
+const HANOI_IDS = new Set(['THKC','TPV','TTL','TMD','THD','TLB','TTX','THTL','TIHD']);
+const HCM_IDS = new Set(['TAF','TAS','TBTC','TESC','TTSAMCO','TLTK','THTC','TPMH','THLP']);
+const URBAN_IDS = new Set([...HANOI_IDS, ...HCM_IDS, 'TDN','TODN','THP','TNHP','TCTC','TNK','TNT','THC','TVC','TSLC']);
+const FACTORY_LOCAL_IDS = new Set(); // Đã bỏ force-green cho THVP/TPT — để OSRM quyết định theo route thực tế
+// ── PROVINCE MAP: cùng tỉnh = cùng cung đường, không exception ──────────────
+const DEALER_PROVINCE = {
+  'THKC':'HN','TPV':'HN','TTL':'HN','TMD':'HN','THD':'HN',
+  'TLB':'HN','TTX':'HN','THTL':'HN','TIHD':'HN',
+  'THVP':'VINH_PHUC',
+  'TPT':'PHU_THO',
+  'THA':'HAI_DUONG','TCL':'HAI_DUONG',
+  'TBN':'BAC_NINH','TTS':'BAC_NINH',
+  'THP':'HAI_PHONG','TNHP':'HAI_PHONG',
+  'TQN':'QUANG_NINH','TCP':'QUANG_NINH',
+  'TBG':'BAC_GIANG',
+  'TTN':'THAI_NGUYEN',
+  'TYB':'YEN_BAI',
+  'TLC':'LAO_CAI',
+  'TTQ':'TUYEN_QUANG',
+  'TTBA':'SON_LA',
+  'TLS':'LANG_SON',
+  'THY':'HUNG_YEN',
+  'TTB':'THAI_BINH',
+  'TNB':'NINH_BINH','TGP-ND':'NINH_BINH',
+  'THN':'HA_NAM',
+  'TDT':'THANH_HOA','TTH':'THANH_HOA',
+  'TVC':'NGHE_AN','TSLC':'NGHE_AN',
+  'THT':'HA_TINH',
+  'TQB':'QUANG_BINH',
+  'TQT':'QUANG_TRI',
+  'THC':'HUE',
+  'TDN':'DA_NANG','TODN':'DA_NANG',
+  'TLQN':'QUANG_NAM',
+  'TTQN':'QUANG_NGAI',
+  'TBI':'BINH_DINH',
+  'TPY':'PHU_YEN',
+  'TNT':'KHANH_HOA',
+  'TBT':'BINH_THUAN',
+  'TGL':'GIA_LAI',
+  'TBMT':'DAK_LAK','TDK':'DAK_LAK',
+  'TLD':'LAM_DONG',
+  'TAF':'HCM','TAS':'HCM','TBTC':'HCM','TESC':'HCM',
+  'TTSAMCO':'HCM','TLTK':'HCM','THTC':'HCM','TPMH':'HCM','THLP':'HCM',
+  'TBH':'BINH_DUONG','TTA':'BINH_DUONG','TBD':'BINH_DUONG',
+  'TBP':'BINH_PHUOC',
+  'TLTC':'DONG_NAI',
+  'TVT':'VUNG_TAU',
+  'TLTK-TN':'TAY_NINH',
+  'TCTC':'CAN_THO','TNK':'CAN_THO',
+  'TVL':'VINH_LONG',
+  'TTG':'TIEN_GIANG',
+  'TLA':'LONG_AN',
+  'TBTR':'BEN_TRE',
+  'TCM':'CA_MAU',
+  'TKG':'KIEN_GIANG',
+};
+// Reverse map: province_code → [dealer_ids]
+const PROVINCE_DEALERS = {};
+for(const [d,p] of Object.entries(DEALER_PROVINCE)){
+  if(!PROVINCE_DEALERS[p]) PROVINCE_DEALERS[p]=[];
+  PROVINCE_DEALERS[p].push(d);
+}
+
+
+const N = {
+  HANOI:[21.031,105.785], PHULY:[20.541,105.913], NINHBINH:[20.256,105.966], THANHHOA:[19.81,105.776], VINH:[18.675,105.681], HATINH:[18.347,105.903], DONGHOI:[17.471,106.622], QUANGTRI:[16.742,107.19], HUE:[16.462,107.593], DANANG:[16.077,108.221], TAMKY:[15.572,108.477], QUANGNGAI:[15.12,108.793], QUYNHON:[13.782,109.219], TUYHOA:[13.092,109.32], NHATRANG:[12.238,109.097], PHANRANG:[11.567,108.982], PHANTHIET:[10.933,108.102], HCM:[10.78,106.68],
+  BINHDUONG:[10.987,106.703], BINHPHUOC:[11.53,106.883], LONGAN:[10.533,106.41], TIENGIANG:[10.364,106.258], CANTHO:[10.04,105.787], CAMAU:[9.178,105.152], LONGTHANH:[10.798,107.012], VUNGTAU:[10.345,107.084], TAYNINH:[11.314,106.098], BENTRE:[10.246,106.375], RACHGIA:[10.013,105.08],
+  HAIDUONG:[20.934,106.336], HAIPHONG:[20.856,106.672], BACNINH:[21.183,106.066], CHILINH:[21.121,106.406], HALONG:[20.956,107.084], CAMPHA:[21.01,107.336], HUNGYEN:[20.847,106.053], THAIBINH:[20.449,106.348], BACGIANG:[21.274,106.196], LANGSON:[21.84,106.744], THAINGUYEN:[21.589,105.851], VINHPHUC:[21.326,105.654], VIETTRI:[21.321,105.406], TUYENQUANG:[21.823,105.218], YENBAI:[21.72,104.901], LAOCAI:[22.485,103.975], HOABINH:[20.817,105.337], SONLA:[21.33,103.909],
+  PLEIKU:[13.984,107.997], BMT:[12.679,108.051], DALAT:[11.94,108.441], AN_NHON:[13.87,109.13], NINHHOA:[12.46,109.09]
+};
+const SOUTH = [N.HANOI,N.PHULY,N.NINHBINH,N.THANHHOA,N.VINH,N.HATINH,N.DONGHOI,N.QUANGTRI,N.HUE,N.DANANG,N.TAMKY,N.QUANGNGAI,N.QUYNHON,N.TUYHOA,N.NHATRANG,N.PHANRANG,N.PHANTHIET,N.HCM];
+function uniqPts(points){
+  const out=[]; for(const p of points){ if(!p) continue; const last=out[out.length-1]; if(!last || Math.abs(last[0]-p[0])>0.0001 || Math.abs(last[1]-p[1])>0.0001) out.push(p); } return out;
+}
+function dealer(id){ return DEALERS.find(d=>d.id===id); }
+function ptOf(id){ const d=dealer(id); return d?[d.lat,d.lng]:null; }
+function southToLat(lat){
+  const pts=[N.HANOI];
+  for(const p of SOUTH.slice(1)){ if(p[0] >= lat-0.15) pts.push(p); }
+  return pts;
+}
+function southToHCM(){ return SOUTH.slice(); }
+function pathAlong(ids, target){
+  const pts=[FACTORY];
+  for(const id of ids){ const d=dealer(id); if(d) pts.push([d.lat,d.lng]); if(id===target.id) break; }
+  if(ids.indexOf(target.id)===-1) pts.push([target.lat,target.lng]);
+  return uniqPts(pts);
+}
+function getRoutePlan(target){
+  const id=target.id, sr=target.subroute;
+  let pts=[FACTORY], passesHanoi=false, passesHCM=false, bypassHN=false, label='Vietnam-only route corridor';
+  const appendTarget=()=>pts.push([target.lat,target.lng]);
+  if(sr==='G1_LOCAL'){
+    // THVP & TPT: nằm khu vực nhà máy Bình Xuyên VPúc, giao cục bộ ngắn
+    pts=uniqPts([FACTORY,[target.lat,target.lng]]); passesHanoi=false; passesHCM=false; bypassHN=true;
+    label='Giao cục bộ gần nhà máy (Bình Xuyên, Vĩnh Phúc)'; }
+  else if(sr==='G1A'){ pts=uniqPts([FACTORY, ...southToLat(target.lat), [target.lat,target.lng]]); passesHanoi=true; passesHCM=target.lat<11.1; label='Trục Bắc–Nam QL1A/CT01 trong Việt Nam'; }
+  else if(sr==='G1B'){ const order=['TBH','TTA','TBD','TBP']; pts=uniqPts([FACTORY,...southToHCM(), N.BINHDUONG, ...order.map(ptOf).filter(Boolean)]); pts=pathTrimToTarget(pts,target); passesHanoi=true; passesHCM=true; label='Hà Nội → QL1A/CT01 → TP.HCM → QL13 Bình Dương/Bình Phước'; }
+  else if(sr==='G1C'){ const order=['TLA','TTG','TVL','TCTC','TNK','TCM']; pts=uniqPts([FACTORY,...southToHCM(), N.LONGAN, N.TIENGIANG, ...order.map(ptOf).filter(Boolean)]); pts=pathTrimToTarget(pts,target); passesHanoi=true; passesHCM=true; label='Hà Nội → TP.HCM → Miền Tây trong Việt Nam'; }
+  else if(sr==='G2A'){
+    // Factory → cầu Chương Dương/Long Biên (bờ Đông HN) → QL5 → Hải Dương → Hải Phòng
+    // Bỏ TTL (Cầu Giấy bờ Tây) thay bằng điểm Long Biên bờ Đông để vào QL5 hợp lý hơn
+    const g2aOrder=['THA','THP','TNHP'];
+    pts=uniqPts([FACTORY,[21.05,105.87],...g2aOrder.map(ptOf).filter(Boolean)]);
+    pts=pathTrimToTarget(pts,target);
+    passesHanoi=true; bypassHN=false;
+    label='Factory → Hà Nội → QL5 → Hải Dương → Hải Phòng'; }
+  else if(sr==='G2B'){
+    // Factory (Vĩnh Phúc) → Đông Anh (bờ Bắc HN, không vào nội đô) → Bắc Ninh → QL18 → Quảng Ninh
+    // Đông Anh là cửa ngõ sang Bắc Ninh mà không cần đi vào Hà Nội trung tâm
+    const g2bOrder=['TBN','TCL','TQN','TCP'];
+    pts=uniqPts([FACTORY,[21.13,105.88],...g2bOrder.map(ptOf).filter(Boolean)]);
+    pts=pathTrimToTarget(pts,target);
+    passesHanoi=false; bypassHN=true;
+    label='Factory → Đông Anh (cầu Thăng Long) → Bắc Ninh → QL18 Quảng Ninh'; }
+  else if(sr==='G2C'){
+    // Factory → Hà Nam/Hưng Yên hướng nam-đông → Thái Bình ven biển
+    // Dùng điểm Phú Xuyên/Long Biên thay TTL vì từ factory sang Hưng Yên không cần vào Cầu Giấy
+    const g2cOrder=['THY','TTB'];
+    pts=uniqPts([FACTORY,[21.00,105.88],...g2cOrder.map(ptOf).filter(Boolean)]);
+    pts=pathTrimToTarget(pts,target);
+    passesHanoi=false; bypassHN=true;
+    label='Factory → Hà Nội cửa Đông → QL39 → Hưng Yên → Thái Bình'; }
+  else if(sr==='G3A'){
+    // Factory (Vĩnh Phúc) → Long Biên/Gia Lâm (bờ Bắc HN) → QL1 Bắc → Từ Sơn → Bắc Giang → Lạng Sơn
+    // Xe không cần vào nội đô Hà Nội, đi qua cầu Đuống hoặc bờ Bắc sang QL1 Bắc
+    const g3aOrder=['TTS','TBG','TLS'];
+    pts=uniqPts([FACTORY,[21.10,105.88],...g3aOrder.map(ptOf).filter(Boolean)]);
+    pts=pathTrimToTarget(pts,target);
+    passesHanoi=false; bypassHN=true;
+    label='Factory → QL1 Bắc (Từ Sơn → Bắc Giang → Lạng Sơn, không qua nội đô HN)'; }
+  else if(sr==='G3B'){
+    // Factory (Vĩnh Phúc) → ĐT296/QL2C đông bắc → Mê Linh/Sóc Sơn → QL3 bắc → Thái Nguyên
+    // KHÔNG qua nội đô Hà Nội vì Thái Nguyên ở phía Bắc, cùng hướng với nhà máy
+    pts=uniqPts([FACTORY,[21.26,105.83],[21.35,105.86],[target.lat,target.lng]]);
+    passesHanoi=false; bypassHN=true;
+    label='Factory → Mê Linh/Sóc Sơn → QL3 → Thái Nguyên (không qua nội đô HN)'; }
+  else if(sr==='G4A'){
+    // TTQ (Tuyên Quang): Factory → QL2 Bắc → Đoan Hùng → Tuyên Quang
+    pts=uniqPts([FACTORY,[21.60,105.20],[target.lat,target.lng]]);
+    bypassHN=true; label='Factory → QL2 Bắc → Tuyên Quang (không qua Hà Nội)'; }
+  else if(sr==='G4B'){
+    // TYB/TLC: Factory → CT Nội Bài–Lào Cai hướng Tây Bắc → Yên Bái → Lào Cai
+    pts=pathAlong(['TYB','TLC'], target);
+    bypassHN=true; label='Factory → CT Nội Bài–Lào Cai → Yên Bái → Lào Cai'; }
+  else if(sr==='G4C'){
+    // TTBA (Sơn La): Factory → CT Nội Bài–Lào Cai → Yên Bái → QL37 → Sơn La
+    pts=uniqPts([FACTORY,N.YENBAI,N.SONLA,[target.lat,target.lng]]);
+    bypassHN=true; label='Factory → Yên Bái → QL37 → Sơn La (không qua Hà Nội)'; }
+  else if(sr==='G5A'){
+    // TGL (Pleiku): QL1A → An Nhơn (Bình Định) → QL19 vào nội địa → Pleiku
+    pts=uniqPts([FACTORY,...southToLat(N.AN_NHON[0]),N.AN_NHON,N.PLEIKU,[target.lat,target.lng]]);
+    passesHanoi=true; label='QL1A/CT01 → An Nhơn/Bình Định → QL19 → Pleiku'; }
+  else if(sr==='G5B'){
+    // TBMT/TDK: QL1A → Ninh Hòa (Khánh Hòa) → QL26 vào nội địa → Buôn Ma Thuột
+    pts=uniqPts([FACTORY,...southToLat(N.NINHHOA[0]),N.NINHHOA,N.BMT,[target.lat,target.lng]]);
+    passesHanoi=true; label='QL1A/CT01 → Ninh Hòa (Khánh Hòa) → QL26 → Buôn Ma Thuột'; }
+  else if(sr==='G5C'){ pts=uniqPts([FACTORY,...southToLat(N.PHANRANG[0]),N.PHANRANG,N.DALAT,[target.lat,target.lng]]); passesHanoi=true; label='QL1A/CT01 → Phan Rang → QL27 → Đà Lạt'; }
+  else if(sr==='G6A'){
+    // QL1A → Biên Hòa (10.948,106.822) → CT.25 → Long Thành → QL51 → Vũng Tàu
+    // KHÔNG vào HCM nội đô: xe từ QL1A rẽ tại Biên Hòa đi CT.25 thẳng sang Long Thành
+    // Dùng southToLat(10.949) để dừng ở Phan Thiết (không kéo xuống HCM), thêm Biên Hòa thủ công
+    pts=uniqPts([FACTORY,...southToLat(10.949),[10.948,106.822],N.LONGTHANH,N.VUNGTAU,[target.lat,target.lng]]);
+    pts=pathTrimToTarget(pts,target);
+    passesHanoi=true; passesHCM=false; // Route bypass HCM qua Biên Hòa — HCM dealers ko force-green
+    label='QL1A/CT01 → Biên Hòa → CT.25 → Long Thành → QL51 → Vũng Tàu (bypass HCM nội đô)'; }
+  else if(sr==='G6B'){ pts=uniqPts([FACTORY,...southToHCM(),ptOf('TAS'),N.TAYNINH,[target.lat,target.lng]]); passesHanoi=true; passesHCM=true; label='TP.HCM → QL22 Tây Ninh'; }
+  else if(sr==='G6C'){ pts=uniqPts([FACTORY,...southToHCM(),N.LONGAN,N.TIENGIANG,N.BENTRE,[target.lat,target.lng]]); passesHanoi=true; passesHCM=true; label='TP.HCM → Tiền Giang → Bến Tre'; }
+  else if(sr==='G6D'){ pts=uniqPts([FACTORY,...southToHCM(),N.LONGAN,N.TIENGIANG,N.CANTHO,N.RACHGIA,[target.lat,target.lng]]); passesHanoi=true; passesHCM=true; label='TP.HCM → Cần Thơ → Rạch Giá'; }
+  else { pts=uniqPts([FACTORY,[target.lat,target.lng]]); }
+  return {pts:uniqPts(pts), passesHanoi, passesHCM, bypassHN, label};
+}
+function pathTrimToTarget(pts,target){
+  const targetPt=[target.lat,target.lng];
+  let bestIdx=0, best=Infinity;
+  pts.forEach((p,i)=>{ const d=haversine(p[0],p[1],target.lat,target.lng); if(d<best){best=d; bestIdx=i;} });
+  const sliced=pts.slice(0,bestIdx+1);
+  if(haversine(sliced[sliced.length-1][0],sliced[sliced.length-1][1],target.lat,target.lng)>2) sliced.push(targetPt);
+  return uniqPts(sliced);
+}
+
+function haversine(lat1,lng1,lat2,lng2){
+  const R=6371; const dLat=(lat2-lat1)*Math.PI/180; const dLng=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function distPointSegmentKm(p,a,b){
+  const lat0=((a[0]+b[0]+p[0])/3)*Math.PI/180;
+  const kx=111.320*Math.cos(lat0), ky=110.574;
+  const ax=a[1]*kx, ay=a[0]*ky, bx=b[1]*kx, by=b[0]*ky, px=p[1]*kx, py=p[0]*ky;
+  const vx=bx-ax, vy=by-ay, wx=px-ax, wy=py-ay;
+  const c1=vx*wx+vy*wy, c2=vx*vx+vy*vy;
+  let t=c2===0?0:c1/c2; t=Math.max(0,Math.min(1,t));
+  const qx=ax+t*vx, qy=ay+t*vy;
+  const dx=px-qx, dy=py-qy;
+  return {dist:Math.sqrt(dx*dx+dy*dy), t};
+}
+function routeMetrics(point, route){
+  let best={dist:Infinity, along:0}; let cum=0;
+  for(let i=0;i<route.length-1;i++){
+    const a=route[i], b=route[i+1];
+    const seg=haversine(a[0],a[1],b[0],b[1]);
+    const r=distPointSegmentKm(point,a,b);
+    if(r.dist<best.dist) best={dist:r.dist, along:cum+r.t*seg};
+    cum += seg;
+  }
+  return {...best, routeLength:cum};
+}
+async function fetchSegment(a,b){
+  const url=`https://router.project-osrm.org/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson&steps=false`;
+  const res=await fetch(url);
+  if(!res.ok) throw new Error('OSRM segment failed');
+  const data=await res.json();
+  if(!data.routes || !data.routes[0]) throw new Error('No segment route returned');
+  return {coords:data.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]), distanceKm:data.routes[0].distance/1000, durationH:data.routes[0].duration/3600};
+}
+async function fetchRoute(target){
+  const key=target.id;
+  if(routeCache[key]) return routeCache[key];
+  const plan=getRoutePlan(target);
+  let coords=[], distanceKm=0, durationH=0;
+  for(let i=0;i<plan.pts.length-1;i++){
+    const seg=await fetchSegment(plan.pts[i],plan.pts[i+1]);
+    if(i===0) coords=seg.coords; else coords=coords.concat(seg.coords.slice(1));
+    distanceKm+=seg.distanceKm; durationH+=seg.durationH;
+  }
+  const out={coords, distanceKm, durationH, plan};
+  routeCache[key]=out;
+  return out;
+}
+function fallbackRoute(target){
+  const plan=getRoutePlan(target);
+  let distanceKm=0;
+  for(let i=0;i<plan.pts.length-1;i++) distanceKm+=haversine(plan.pts[i][0],plan.pts[i][1],plan.pts[i+1][0],plan.pts[i+1][1]);
+  return {coords:plan.pts, distanceKm, durationH:0, plan};
+}
+function isForcedHubGreen(d, routePlan){
+  if(routePlan.passesHanoi && HANOI_IDS.has(d.id)) return 'Tuyến đi qua Hà Nội — toàn bộ dealer HN là S2.';
+  if(routePlan.passesHCM && HCM_IDS.has(d.id)) return 'Tuyến đi qua TP.HCM — toàn bộ dealer HCM là S2.';
+  return null;
+}
+function thresholdFor(d){ return URBAN_IDS.has(d.id) ? URBAN_THRESHOLD_KM : PROVINCE_THRESHOLD_KM; }
+function classifyByRoute(target, route){
+  const green=[], red=[]; const details={};
+  for(const d of DEALERS){
+    if(d.id===target.id) continue;
+    const p=[d.lat,d.lng];
+    const m=routeMetrics(p, route.coords);
+    const terminalDist=haversine(d.lat,d.lng,target.lat,target.lng);
+    // HARD EXCLUDE: Nếu route bypass HN nội đô, toàn bộ HN inner-city dealers = đỏ
+    // Lý do: OSRM có thể vẽ đường gần HN nhưng logic S2 ko áp dụng khi ko đi qua nội đô
+    if(route.plan.bypassHN && HANOI_IDS.has(d.id) && !FACTORY_LOCAL_IDS.has(d.id)){
+      details[d.id]={status:'red',dist:m.dist,along:m.along,terminalDist,threshold:0,
+        reason:'Route bypass HN nội đô → dealer HN không thuộc hành lang này. Dùng S3 nếu ghép.'};
+      red.push(d.id); continue;
+    }
+    const forced=isForcedHubGreen(d, route.plan);
+    const th=thresholdFor(d);
+    let status='red';
+    let reason='Không nằm trên tuyến Việt Nam-only đến đại lý đích theo ngưỡng đã chốt; nếu ghép phải tính Scenario 3.';
+    if(forced){ status='green'; reason=forced; }
+    else if(terminalDist<=TERMINAL_CLUSTER_KM){ status='green'; reason=`Cùng cụm điểm cuối với đại lý đích (${terminalDist.toFixed(1)} km).`; }
+    else if(m.dist<=th){ status='green'; reason=`Nằm trong ngưỡng cùng đường (${m.dist.toFixed(1)} km ≤ ${th} km) so với tuyến xe đi đến đại lý đích.`; }
+    details[d.id]={status, dist:m.dist, along:m.along, terminalDist, threshold:th, reason};
+    if(status==='green') green.push(d.id); else red.push(d.id);
+  }
+  // ── PROVINCE PROPAGATION: cùng tỉnh = cùng cung đường, không exception ──
+  for(const [prov, members] of Object.entries(PROVINCE_DEALERS)){
+    if(members.length < 2) continue;
+    const candidates = members.filter(id => id !== target.id);
+    const hasGreen = candidates.some(id => details[id]?.status === 'green');
+    if(!hasGreen) continue;
+    // Ít nhất 1 dealer trong tỉnh đã xanh → propagate sang tất cả còn lại
+    for(const id of candidates){
+      if(!details[id] || details[id].status !== 'red') continue;
+      // Không override hard-exclude bypassHN
+      if(route.plan.bypassHN && HANOI_IDS.has(id)) continue;
+      details[id].status = 'green';
+      details[id].reason = `Cùng tỉnh/thành phố với dealer cùng tuyến — cùng cung đường (S2).`;
+      const ri = red.indexOf(id); if(ri>=0) red.splice(ri,1);
+      green.push(id);
+    }
+  }
+  green.sort((a,b)=>details[a].along-details[b].along);
+  red.sort();
+  return {green,red,details};
+}
+function markerStyle(status){
+  const fill=COLORS[status]||COLORS.base;
+  return {radius: status==='target'?8:6, color:'#fff', weight:1.5, fillColor:fill, fillOpacity:status==='red'?0.95:0.92};
+}
+function popup(d,status,detail){
+  const label=status==='green'?'Scenario 2 / Cùng đường':status==='red'?'Scenario 3 / Khác đường':status==='target'?'Đại lý đích':'Dealer';
+  const bg=COLORS[status]||COLORS.base;
+  const distText=detail?`<br>Khoảng cách đến route: ${detail.dist.toFixed(1)} km<br>${detail.reason}`:'';
+  return `<div class="popup"><b>${d.id}</b><br>${d.short_addr}<br>Group: ${d.group} · Sub-route: ${d.subroute}<br>Leadtime: ${d.leadtime}h<br><span class="tag" style="background:${bg}">${label}</span>${distText}<hr>${d.raw_address||''}</div>`;
+}
+function drawMarkers(target=null, result=null){
+  markerLayer.clearLayers(); markers={};
+  for(const d of DEALERS){
+    let status='base'; let detail=null;
+    if(target && d.id===target.id) status='target';
+    else if(result){ detail=result.details[d.id]; status=detail?.status||'red'; }
+    const m=L.circleMarker([d.lat,d.lng],markerStyle(status)).addTo(markerLayer);
+    m.bindPopup(popup(d,status,detail));
+    m.on('click',()=>selectDealer(d.id));
+    markers[d.id]=m;
+  }
+}
+function setList(title, arr, cls, max=160){
+  if(!arr.length) return `<div class="small"><b>${title}:</b> không có.</div>`;
+  const items=arr.slice(0,max).map(id=>`<span class="pill ${cls}" onclick="selectDealer('${id}')">${id}</span>`).join('');
+  const more=arr.length>max?`<span class="small">... +${arr.length-max}</span>`:'';
+  return `<div class="small" style="margin-top:8px"><b>${title} (${arr.length}):</b><br>${items}${more}</div>`;
+}
+function renderInfo(target, route, result, note=''){
+  document.getElementById('targetInfo').innerHTML=`
+    <h2>2. Kết quả cho đại lý đích: ${target.id}</h2>
+    <div class="small"><b>${target.short_addr}</b><br>Group: ${target.group} · Sub-route: ${target.subroute} · Leadtime: ${target.leadtime}h</div>
+    <div class="statgrid"><div class="stat"><b style="color:#10b981">${result.green.length}</b><span>Cùng đường / S2</span></div><div class="stat"><b style="color:#ef4444">${result.red.length}</b><span>Khác đường / S3</span></div></div>
+    <hr><div class="small"><b>Tuyến Việt Nam-only:</b> ${route.plan.label}<br><b>Route engine:</b> ${route.distanceKm.toFixed(1)} km · ~${route.durationH.toFixed(1)} giờ driving time.</div>
+    <div class="route-note" style="margin-top:7px">Xanh = có thể thả hàng dọc đường và tính Scenario 2. Đỏ = nếu muốn ghép thì phải tính Scenario 3.</div>
+    ${note?`<div class="warning" style="margin-top:8px">${note}</div>`:''}
+    ${setList('Có thể ghép Scenario 2', result.green, 'green')}
+    ${setList('Khác đường — nếu ghép phải tính Scenario 3', result.red, 'red', 120)}
+    <div class="small" style="margin-top:8px"><b>Cost rule nếu ghép S2:</b></div>
+    <div class="code">Cost = direct_rate[${target.id}][vehicle] × capacity<br>     + 300,000 × (số điểm giao − 1)</div>
+  `;
+}
+function drawRoute(route, target, isFallback=false){
+  routeLayer.clearLayers();
+  const line=L.polyline(route.coords,{color:'#f97316',weight:5,opacity:.86}).addTo(routeLayer);
+  currentBounds=line.getBounds();
+  if(isFallback) L.polyline(route.plan.pts,{color:'#ef4444',weight:2,opacity:.65,dashArray:'5,5'}).addTo(routeLayer);
+}
+async function selectDealer(id){
+  const target=DEALERS.find(d=>d.id===id); if(!target) return;
+  document.getElementById('dealerSelect').value=id;
+  document.getElementById('targetInfo').innerHTML='<h2>2. Đang tải route...</h2><div class="small">Đang gọi route engine theo các waypoint Việt Nam-only. Nếu mạng chậm, chờ vài giây.</div>';
+  routeLayer.clearLayers();
+  try{
+    const route=await fetchRoute(target);
+    const result=classifyByRoute(target,route);
+    drawRoute(route,target,false); drawMarkers(target,result); renderInfo(target,route,result);
+    map.fitBounds(currentBounds.pad(.08));
+  } catch(e){
+    const route=fallbackRoute(target);
+    const result=classifyByRoute(target,route);
+    drawRoute(route,target,true); drawMarkers(target,result); renderInfo(target,route,result,'Không gọi được OSRM, file đang dùng corridor fallback trong Việt Nam. Refresh khi có mạng để lấy đường bộ chi tiết hơn.');
+    map.fitBounds(currentBounds.pad(.08));
+  }
+}
+function resetMap(){ routeLayer.clearLayers(); drawMarkers(); document.getElementById('targetInfo').innerHTML='<h2>2. Kết quả</h2><div class="small">Chưa chọn đại lý.</div>'; map.setView([15.5,107.2],6); }
+function fitRoute(){ if(currentBounds) map.fitBounds(currentBounds.pad(.08)); }
+const sel=document.getElementById('dealerSelect');
+for(const d of [...DEALERS].sort((a,b)=>a.id.localeCompare(b.id))){ const o=document.createElement('option'); o.value=d.id; o.textContent=`${d.id} — ${d.short_addr}`; sel.appendChild(o); }
+sel.addEventListener('change',e=>selectDealer(e.target.value));
+document.getElementById('resetBtn').addEventListener('click',resetMap);
+document.getElementById('fitBtn').addEventListener('click',fitRoute);
+window.selectDealer=selectDealer;
+drawMarkers();
+</script>
+</body>
+</html>
